@@ -7,6 +7,8 @@ utils/
 *.pt
 *.pth
 *.ckpt
+*.tar
+*.gz
 
 __pycache__/
 *.pyc
