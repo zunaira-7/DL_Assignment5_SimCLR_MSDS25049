@@ -1,7 +1,12 @@
 data/
 models/
+splits/
+templates/
+utils/
+
 *.pt
 *.pth
 *.ckpt
+
 __pycache__/
 *.pyc
