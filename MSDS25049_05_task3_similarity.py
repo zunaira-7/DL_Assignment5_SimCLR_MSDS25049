@@ -1,10 +1,15 @@
+# ============================================================
+# MSDS25049_05_task3_similarity.py
+# Task 3: Feature Similarity Before Training
+# Purpose: Pass images through UNTRAINED encoder and compute
+#          cosine similarity between same and different image pairs
+# ============================================================
+
 import os
 import random
 import torch
 import torchvision
 import torch.nn as nn
-import matplotlib.pyplot as plt
-import seaborn as sns
 import numpy as np
 
 from torch.utils.data import (
@@ -15,7 +20,6 @@ from torch.utils.data import (
 
 from torchvision import transforms
 from torchvision.models import resnet18
-
 from torch.nn.functional import cosine_similarity
 
 # =====================================
@@ -53,15 +57,6 @@ device = torch.device(
 print(
     "Using device:",
     device
-)
-
-# =====================================
-# OUTPUT FOLDER
-# =====================================
-
-os.makedirs(
-    "results",
-    exist_ok=True
 )
 
 # =====================================
@@ -111,17 +106,8 @@ simclr_transform = transforms.Compose([
     transforms.ToTensor(),
 
     transforms.Normalize(
-        mean=(
-            0.4914,
-            0.4822,
-            0.4465
-        ),
-
-        std=(
-            0.2470,
-            0.2435,
-            0.2616
-        )
+        mean=(0.4914, 0.4822, 0.4465),
+        std=(0.2470, 0.2435, 0.2616)
     )
 
 ])
@@ -144,13 +130,9 @@ class TwoViewTransform:
         image
     ):
 
-        view1 = self.transform(
-            image
-        )
+        view1 = self.transform(image)
 
-        view2 = self.transform(
-            image
-        )
+        view2 = self.transform(image)
 
         return view1, view2
 
@@ -172,9 +154,7 @@ class SSLDataset(Dataset):
 
     def __len__(self):
 
-        return len(
-            self.dataset
-        )
+        return len(self.dataset)
 
     def __getitem__(
         self,
@@ -183,9 +163,7 @@ class SSLDataset(Dataset):
 
         image, _ = self.dataset[index]
 
-        view1, view2 = self.transform(
-            image
-        )
+        view1, view2 = self.transform(image)
 
         return view1, view2
 
@@ -197,23 +175,18 @@ def load_indices(path):
 
     indices = []
 
-    with open(
-        path,
-        "r"
-    ) as file:
+    with open(path, "r") as file:
 
         for line in file:
 
             indices.append(
-                int(
-                    line.strip()
-                )
+                int(line.strip())
             )
 
     return indices
 
 ssl_indices = load_indices(
-f"{SPLIT_PATH}/train_ssl_unlabeled.txt"
+    f"{SPLIT_PATH}/train_ssl_unlabeled.txt"
 )
 
 # =====================================
@@ -239,9 +212,7 @@ ssl_dataset = SSLDataset(
 
     ssl_subset,
 
-    TwoViewTransform(
-        simclr_transform
-    )
+    TwoViewTransform(simclr_transform)
 
 )
 
@@ -256,12 +227,10 @@ loader = DataLoader(
 )
 
 # =====================================
-# ENCODER
+# UNTRAINED ENCODER (random weights)
 # =====================================
 
-encoder = resnet18(
-    weights=None
-)
+encoder = resnet18(weights=None)
 
 encoder.conv1 = nn.Conv2d(
 
@@ -283,138 +252,29 @@ encoder.maxpool = nn.Identity()
 
 encoder.fc = nn.Identity()
 
-encoder = encoder.to(
-    device
-)
+encoder = encoder.to(device)
 
 # =====================================
-# PROJECTION HEAD
+# GET ONE BATCH
 # =====================================
 
-projection_head = nn.Sequential(
+view1, view2 = next(iter(loader))
 
-    nn.Linear(
-        512,
-        256
-    ),
+view1 = view1.to(device)
 
-    nn.ReLU(),
-
-    nn.Linear(
-        256,
-        128
-    )
-
-)
-
-projection_head = projection_head.to(
-    device
-)
+view2 = view2.to(device)
 
 # =====================================
-# GET BATCH
-# =====================================
-
-view1, view2 = next(
-    iter(loader)
-)
-
-view1 = view1.to(
-    device
-)
-
-view2 = view2.to(
-    device
-)
-
-# =====================================
-# FORWARD PASS
+# FORWARD PASS (no_grad — just feature extraction)
 # =====================================
 
 with torch.no_grad():
 
-    h1 = encoder(
-        view1
-    )
+    h1 = encoder(view1)
 
-    h2 = encoder(
-        view2
-    )
+    h2 = encoder(view2)
 
-    z1 = projection_head(
-        h1
-    )
-
-    z2 = projection_head(
-        h2
-    )
-
-# =====================================
-# STACK FEATURES
-# =====================================
-
-feature_vectors = torch.cat(
-    [
-        z1,
-        z2
-    ],
-    dim=0
-)
-
-batch_size = z1.shape[0]
-
-# =====================================
-# POSITIVE PAIRS (2N)
-# =====================================
-
-positive_pairs = []
-
-for i in range(
-    batch_size
-):
-
-    positive_pairs.append(
-        (
-            i,
-            i + batch_size
-        )
-    )
-
-    positive_pairs.append(
-        (
-            i + batch_size,
-            i
-        )
-    )
-
-print(
-"\nPositive Pairs:"
-)
-
-for pair in positive_pairs:
-
-    print(pair)
-
-# =====================================
-# NORMALIZE + SIMILARITY MATRIX
-# =====================================
-
-feature_vectors = nn.functional.normalize(
-    feature_vectors,
-    dim=1
-)
-
-similarity_matrix = torch.matmul(
-    feature_vectors,
-    feature_vectors.T
-)
-
-similarity_numpy = (
-    similarity_matrix
-    .cpu()
-    .detach()
-    .numpy()
-)
+batch_size = h1.shape[0]
 
 # =====================================
 # SAME IMAGE SIMILARITY
@@ -422,21 +282,17 @@ similarity_numpy = (
 
 same_scores = []
 
-for i in range(
-    batch_size
-):
+for i in range(batch_size):
 
     score = cosine_similarity(
 
-        z1[i].unsqueeze(0),
+        h1[i].unsqueeze(0),
 
-        z2[i].unsqueeze(0)
+        h2[i].unsqueeze(0)
 
     ).item()
 
-    same_scores.append(
-        score
-    )
+    same_scores.append(score)
 
 # =====================================
 # DIFFERENT IMAGE SIMILARITY
@@ -444,114 +300,42 @@ for i in range(
 
 different_scores = []
 
-for i in range(
-    batch_size - 1
-):
+for i in range(batch_size - 1):
 
     score = cosine_similarity(
 
-        z1[i].unsqueeze(0),
+        h1[i].unsqueeze(0),
 
-        z2[i+1].unsqueeze(0)
+        h2[i+1].unsqueeze(0)
 
     ).item()
 
-    different_scores.append(
-        score
-    )
+    different_scores.append(score)
+
+# =====================================
+# PRINT RESULTS
+# =====================================
 
 print(
-"\nAverage Same Similarity:",
-np.mean(
-same_scores
-)
-)
-
-print(
-"Average Different Similarity:",
-np.mean(
-different_scores
-)
-)
-
-# =====================================
-# SAVE SIMILARITY HEATMAP
-# =====================================
-
-plt.figure(
-figsize=(10,8)
-)
-
-sns.heatmap(
-    similarity_numpy,
-    cmap="viridis"
-)
-
-plt.title(
-"Similarity Matrix Before Training"
-)
-
-plt.tight_layout()
-
-plt.savefig(
-"results/similarity_matrix_before_training.png"
-)
-
-plt.close()
-
-print(
-"Similarity matrix saved"
-)
-
-# =====================================
-# NT-XENT LOSS
-# =====================================
-
-tau = 0.5
-
-sim_tensor = similarity_matrix
-
-exp_sim = torch.exp(
-    sim_tensor / tau
-)
-
-mask = torch.eye(
-    2 * batch_size,
-    device=device
-).bool()
-
-exp_sim_masked = exp_sim.masked_fill(
-    mask,
-    0
-)
-
-losses = []
-
-for i, j in positive_pairs:
-
-    numerator = torch.exp(
-        sim_tensor[i,j] / tau
-    )
-
-    denominator = torch.sum(
-        exp_sim_masked[i]
-    )
-
-    loss = -torch.log(
-        numerator /
-        denominator
-    )
-
-    losses.append(
-        loss
-    )
-
-nt_xent_loss = torch.mean(
-    torch.stack(
-        losses
-    )
+    "\n── Task 3: Feature Similarity Before Training"
 )
 
 print(
-f"\nNT-Xent Loss: {nt_xent_loss.item():.4f}"
+    f"{'Pair Type':<40} {'Avg Cosine Similarity'}"
+)
+
+print(
+    f"{'Same image, two augmented views':<40} "
+    f"{np.mean(same_scores):.4f}"
+)
+
+print(
+    f"{'Different images':<40} "
+    f"{np.mean(different_scores):.4f}"
+)
+
+print(
+    "\nNote: Values are similar because the encoder"
+    " is untrained it cannot yet distinguish"
+    " same vs different image pairs."
 )
